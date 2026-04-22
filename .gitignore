@@ -1,0 +1,24 @@
+# Ignore build artifacts
+bin/
+obj/
+*.o
+*.exe
+*.out
+arborflow
+
+# IDE folders
+.vs/
+.vscode/
+
+# Python virtual environments and caches
+**/venv/
+**/__pycache__/
+*.pyc
+
+# ML models and datasets (if they are large)
+*.pkl
+
+# OS files
+.DS_Store
+Thumbs.db
+*.log

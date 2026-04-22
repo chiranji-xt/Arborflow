@@ -1,0 +1,1216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ArborFlow — Network Packet Pipeline Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;500;600;700&family=Orbitron:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:        #070c14;
+    --panel:     #0b1220;
+    --border:    #1a2a40;
+    --accent:    #00d4ff;
+    --accent2:   #00ff9d;
+    --warn:      #ff6b35;
+    --danger:    #ff1f4b;
+    --muted:     #3a5070;
+    --text:      #c8dff0;
+    --text-dim:  #4a6080;
+    --pass:      #00ff9d;
+    --block:     #ff1f4b;
+    --glow-a:    0 0 8px #00d4ff88;
+    --glow-g:    0 0 8px #00ff9d88;
+    --glow-r:    0 0 8px #ff1f4b88;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Rajdhani', sans-serif;
+    font-size: 14px;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── GRID SCAN BACKGROUND ── */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background:
+      linear-gradient(rgba(0,212,255,.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,212,255,.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* ── HEADER ── */
+  header {
+    position: relative;
+    padding: 18px 28px 14px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: linear-gradient(to right, #0b1220 0%, #0d1828 100%);
+    z-index: 10;
+  }
+  header::after {
+    content: '';
+    position: absolute;
+    bottom: 0; left: 0; right: 0; height: 1px;
+    background: linear-gradient(to right, transparent, var(--accent), transparent);
+  }
+  .logo { display: flex; align-items: center; gap: 14px; }
+  .logo-icon {
+    width: 42px; height: 42px;
+    background: linear-gradient(135deg, var(--accent), #0055aa);
+    border-radius: 8px;
+    display: grid; place-items: center;
+    font-family: 'Orbitron', sans-serif;
+    font-size: 18px; font-weight: 900; color: #fff;
+    box-shadow: var(--glow-a);
+  }
+  .logo-text h1 {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 20px; font-weight: 700;
+    color: var(--accent);
+    letter-spacing: 3px;
+    text-shadow: var(--glow-a);
+  }
+  .logo-text p { font-size: 11px; color: var(--text-dim); letter-spacing: 2px; margin-top: 1px; }
+
+  .header-controls { display: flex; align-items: center; gap: 14px; }
+  .status-dot {
+    width: 9px; height: 9px; border-radius: 50%;
+    background: var(--pass);
+    box-shadow: 0 0 8px var(--pass);
+    animation: pulse-green 2s infinite;
+  }
+  @keyframes pulse-green {
+    0%,100% { opacity: 1; }
+    50%      { opacity: 0.4; }
+  }
+  .status-label { font-size: 12px; color: var(--text-dim); letter-spacing: 1px; }
+
+  /* ── SPEED CONTROL ── */
+  .speed-control {
+    display: flex; align-items: center; gap: 10px;
+    background: var(--panel); border: 1px solid var(--border);
+    padding: 6px 14px; border-radius: 6px;
+  }
+  .speed-control label { font-size: 11px; color: var(--text-dim); letter-spacing: 1px; }
+  .speed-control select {
+    background: var(--bg); border: 1px solid var(--muted); color: var(--accent);
+    font-family: 'Share Tech Mono', monospace; font-size: 13px;
+    padding: 3px 8px; border-radius: 4px; cursor: pointer;
+    outline: none;
+  }
+  .btn {
+    padding: 7px 18px; border: 1px solid var(--accent);
+    background: transparent; color: var(--accent);
+    font-family: 'Rajdhani', sans-serif; font-weight: 600;
+    font-size: 13px; letter-spacing: 1.5px;
+    border-radius: 5px; cursor: pointer;
+    transition: background .2s, box-shadow .2s;
+    text-transform: uppercase;
+  }
+  .btn:hover { background: rgba(0,212,255,.12); box-shadow: var(--glow-a); }
+  .btn.active { background: rgba(0,212,255,.18); box-shadow: var(--glow-a); }
+  .btn.danger { border-color: var(--danger); color: var(--danger); }
+  .btn.danger:hover { background: rgba(255,31,75,.12); box-shadow: var(--glow-r); }
+
+  /* ── MAIN LAYOUT ── */
+  main {
+    position: relative; z-index: 1;
+    display: grid;
+    grid-template-columns: 260px 1fr 300px;
+    grid-template-rows: auto auto 1fr;
+    gap: 12px;
+    padding: 12px;
+    height: calc(100vh - 74px);
+  }
+
+  /* ── PANELS ── */
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    display: flex; flex-direction: column;
+  }
+  .panel-header {
+    padding: 9px 14px;
+    background: rgba(0,212,255,.04);
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .panel-title {
+    font-family: 'Orbitron', sans-serif; font-size: 10px;
+    font-weight: 700; letter-spacing: 2px; color: var(--accent);
+    text-transform: uppercase;
+  }
+  .panel-badge {
+    font-family: 'Share Tech Mono', monospace; font-size: 11px;
+    color: var(--text-dim); background: rgba(0,0,0,.3);
+    padding: 1px 7px; border-radius: 10px;
+    border: 1px solid var(--border);
+  }
+  .panel-body { padding: 12px; flex: 1; overflow: hidden; }
+
+  /* ── STATS ROW ── */
+  .stats-row {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 10px;
+  }
+  .stat-card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 8px; padding: 12px 14px;
+    display: flex; flex-direction: column; gap: 4px;
+    transition: border-color .3s;
+  }
+  .stat-card:hover { border-color: var(--accent); }
+  .stat-label { font-size: 10px; letter-spacing: 1.5px; color: var(--text-dim); text-transform: uppercase; }
+  .stat-value {
+    font-family: 'Orbitron', sans-serif; font-size: 22px; font-weight: 700;
+    line-height: 1;
+  }
+  .stat-value.green { color: var(--pass); text-shadow: var(--glow-g); }
+  .stat-value.red   { color: var(--danger); text-shadow: var(--glow-r); }
+  .stat-value.cyan  { color: var(--accent); text-shadow: var(--glow-a); }
+  .stat-sub { font-size: 10px; color: var(--text-dim); }
+
+  /* ── PIPELINE CANVAS ── */
+  #pipeline-canvas {
+    width: 100%; height: 100%;
+  }
+
+  /* ── PIPELINE PANEL ── */
+  .pipeline-panel {
+    grid-column: 1 / -1;
+    height: 170px;
+  }
+
+  /* ── LEFT & RIGHT PANELS ── */
+  .left-col { grid-column: 1; grid-row: 3; display: flex; flex-direction: column; gap: 10px; }
+  .center-col { grid-column: 2; grid-row: 3; display: flex; flex-direction: column; gap: 10px; }
+  .right-col { grid-column: 3; grid-row: 3; display: flex; flex-direction: column; gap: 10px; }
+
+  /* ── VEB TREE VIZ ── */
+  #veb-canvas { width: 100%; height: 100%; }
+
+  /* ── SPLAY TREE VIZ ── */
+  #splay-canvas { width: 100%; height: 100%; }
+
+  /* ── BITVECTOR VIZ ── */
+  #bv-canvas { width: 100%; height: 100%; }
+
+  /* ── HEAP VIZ ── */
+  #heap-canvas { width: 100%; height: 100%; }
+
+  /* ── LOG PANEL ── */
+  .log-list {
+    list-style: none;
+    overflow-y: auto;
+    height: 100%;
+    display: flex; flex-direction: column; gap: 3px;
+    font-family: 'Share Tech Mono', monospace; font-size: 11px;
+  }
+  .log-list::-webkit-scrollbar { width: 4px; }
+  .log-list::-webkit-scrollbar-track { background: transparent; }
+  .log-list::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 2px; }
+  .log-item {
+    padding: 4px 8px; border-radius: 4px;
+    border-left: 3px solid transparent;
+    transition: opacity .3s;
+    line-height: 1.5;
+  }
+  .log-item.pass  { border-color: var(--pass);   background: rgba(0,255,157,.05); color: #7fffc0; }
+  .log-item.block { border-color: var(--danger);  background: rgba(255,31,75,.07); color: #ff7090; }
+  .log-item.info  { border-color: var(--accent);  background: rgba(0,212,255,.05); color: #70c0ff; }
+  .log-item.warn  { border-color: var(--warn);    background: rgba(255,107,53,.07); color: #ffa060; }
+  .log-ip   { color: inherit; font-weight: bold; }
+  .log-meta { color: var(--text-dim); font-size: 10px; }
+
+  /* ── QUEUE PANEL ── */
+  .queue-slots {
+    display: flex; gap: 3px; flex-wrap: wrap;
+    height: 100%; align-content: flex-start;
+  }
+  .q-slot {
+    width: 18px; height: 18px; border-radius: 3px;
+    border: 1px solid var(--border);
+    transition: background .3s, border-color .3s, box-shadow .3s;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 8px; display: grid; place-items: center; color: transparent;
+  }
+  .q-slot.occupied {
+    background: rgba(0,212,255,.25);
+    border-color: var(--accent);
+    box-shadow: var(--glow-a);
+    color: var(--accent);
+  }
+  .q-slot.head { background: rgba(0,255,157,.35); border-color: var(--pass); box-shadow: var(--glow-g); }
+  .q-slot.tail { background: rgba(255,107,53,.35); border-color: var(--warn); box-shadow: 0 0 8px #ff6b3588; }
+
+  /* ── CLUSTER MAP ── */
+  #cluster-canvas { width: 100%; height: 100%; }
+
+  /* ── THROUGHPUT CHART ── */
+  #throughput-canvas { width: 100%; height: 100%; }
+
+  /* ── SCROLLBAR ── */
+  ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 3px; }
+
+  /* ── TOOLTIP ── */
+  #tooltip {
+    position: fixed; pointer-events: none;
+    background: #0b1828ee; border: 1px solid var(--accent);
+    border-radius: 6px; padding: 8px 12px;
+    font-family: 'Share Tech Mono', monospace; font-size: 11px; color: var(--text);
+    z-index: 999; opacity: 0; transition: opacity .15s;
+    max-width: 240px; line-height: 1.7;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon">AF</div>
+    <div class="logo-text">
+      <h1>ARBORFLOW</h1>
+      <p>C++ NETWORK PACKET PIPELINE — REAL-TIME SIMULATION</p>
+    </div>
+  </div>
+  <div class="header-controls">
+    <div class="status-dot" id="status-dot"></div>
+    <span class="status-label" id="status-label">IDLE</span>
+    <div class="speed-control">
+      <label>SPEED</label>
+      <select id="speed-select">
+        <option value="2000">0.5× Slow</option>
+        <option value="800">1× Normal</option>
+        <option value="350" selected>2× Fast</option>
+        <option value="150">5× Turbo</option>
+        <option value="60">10× Max</option>
+      </select>
+    </div>
+    <button class="btn active" id="play-btn" onclick="toggleSim()">▶ RUN</button>
+    <button class="btn danger" onclick="resetSim()">↺ RESET</button>
+  </div>
+</header>
+
+<main>
+  <!-- STATS ROW -->
+  <div class="stats-row">
+    <div class="stat-card">
+      <div class="stat-label">Total Packets</div>
+      <div class="stat-value cyan" id="s-total">0</div>
+      <div class="stat-sub">processed</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Passed</div>
+      <div class="stat-value green" id="s-pass">0</div>
+      <div class="stat-sub" id="s-pass-pct">0%</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Blocked</div>
+      <div class="stat-value red" id="s-block">0</div>
+      <div class="stat-sub" id="s-block-pct">0%</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">vEB Count</div>
+      <div class="stat-value cyan" id="s-veb">0</div>
+      <div class="stat-sub">banned IPs</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Sessions</div>
+      <div class="stat-value cyan" id="s-sess">0</div>
+      <div class="stat-sub">splay tree nodes</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Heap Size</div>
+      <div class="stat-value cyan" id="s-heap">0</div>
+      <div class="stat-sub">queued packets</div>
+    </div>
+  </div>
+
+  <!-- PIPELINE FLOW -->
+  <div class="panel pipeline-panel">
+    <div class="panel-header">
+      <span class="panel-title">Packet Pipeline Flow</span>
+      <span class="panel-badge" id="current-ip">Waiting...</span>
+    </div>
+    <div class="panel-body" style="padding:0">
+      <canvas id="pipeline-canvas"></canvas>
+    </div>
+  </div>
+
+  <!-- LEFT COL -->
+  <div class="left-col">
+    <div class="panel" style="flex:1;min-height:200px">
+      <div class="panel-header">
+        <span class="panel-title">BitVector — Layer 1</span>
+        <span class="panel-badge" id="bv-badge">0 bits set</span>
+      </div>
+      <div class="panel-body" style="padding:6px">
+        <canvas id="bv-canvas"></canvas>
+      </div>
+    </div>
+    <div class="panel" style="flex:1;min-height:180px">
+      <div class="panel-header">
+        <span class="panel-title">Lock-Free Queue</span>
+        <span class="panel-badge" id="queue-badge">0/1024</span>
+      </div>
+      <div class="panel-body">
+        <div class="queue-slots" id="queue-slots"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CENTER COL -->
+  <div class="center-col">
+    <div class="panel" style="flex:1.2;min-height:250px">
+      <div class="panel-header">
+        <span class="panel-title">RS-vEB Tree — Layer 2 (Cluster Map)</span>
+        <span class="panel-badge" id="veb-badge">0 clusters</span>
+      </div>
+      <div class="panel-body" style="padding:6px">
+        <canvas id="veb-canvas"></canvas>
+      </div>
+    </div>
+    <div class="panel" style="flex:1;min-height:200px">
+      <div class="panel-header">
+        <span class="panel-title">Throughput &amp; ML Score</span>
+        <span class="panel-badge" id="tput-badge">0 pkt/s avg</span>
+      </div>
+      <div class="panel-body" style="padding:6px">
+        <canvas id="throughput-canvas"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- RIGHT COL -->
+  <div class="right-col">
+    <div class="panel" style="flex:1.1;min-height:240px">
+      <div class="panel-header">
+        <span class="panel-title">Splay Tree — Sessions</span>
+        <span class="panel-badge" id="splay-badge">0 nodes</span>
+      </div>
+      <div class="panel-body" style="padding:6px">
+        <canvas id="splay-canvas"></canvas>
+      </div>
+    </div>
+    <div class="panel" style="flex:1;min-height:210px">
+      <div class="panel-header">
+        <span class="panel-title">Max-Heap — Scheduler</span>
+        <span class="panel-badge" id="heap-badge">0 items</span>
+      </div>
+      <div class="panel-body" style="padding:6px">
+        <canvas id="heap-canvas"></canvas>
+      </div>
+    </div>
+    <div class="panel" style="flex:1.4;min-height:200px">
+      <div class="panel-header">
+        <span class="panel-title">Event Log</span>
+        <span class="panel-badge" id="log-badge">0 events</span>
+      </div>
+      <div class="panel-body" style="padding:6px 4px">
+        <ul class="log-list" id="log-list"></ul>
+      </div>
+    </div>
+  </div>
+</main>
+
+<div id="tooltip"></div>
+
+<script>
+// ═══════════════════════════════════════════════════
+//  DATA — parsed from log output
+// ═══════════════════════════════════════════════════
+const LOG_DATA = [
+  {ip:"192.168.1.206", action:"BLOCK", target:"10.0.36.72",  top:2560, bot:9288, mlScore:null,   traffic:null},
+  {ip:"192.168.1.200", action:"BLOCK", target:"10.0.2.185",  top:2560, bot:697,  mlScore:null,   traffic:null},
+  {ip:"192.168.1.169", action:"BLOCK", target:"10.0.26.80",  top:2560, bot:6736, mlScore:null,   traffic:null},
+  {ip:"192.168.1.172", action:"BLOCK", target:"10.0.2.82",   top:2560, bot:594,  mlScore:null,   traffic:null},
+  {ip:"192.168.1.41",  action:"BLOCK", target:"10.0.11.187", top:2560, bot:3003, mlScore:null,   traffic:null},
+  {ip:"192.168.1.152", action:"PASS",  target:null, top:null, bot:null, mlScore:0.092, traffic:45},
+  {ip:"192.168.1.93",  action:"PASS",  target:null, top:null, bot:null, mlScore:0.125, traffic:22},
+  {ip:"192.168.1.182", action:"PASS",  target:null, top:null, bot:null, mlScore:0.131, traffic:39},
+  {ip:"192.168.1.177", action:"PASS",  target:null, top:null, bot:null, mlScore:0.113, traffic:28},
+  {ip:"192.168.1.163", action:"PASS",  target:null, top:null, bot:null, mlScore:0.072, traffic:110},
+  {ip:"192.168.1.240", action:"PASS",  target:null, top:null, bot:null, mlScore:0.116, traffic:1722},
+  {ip:"192.168.1.36",  action:"PASS",  target:null, top:null, bot:null, mlScore:0.147, traffic:210},
+  {ip:"192.168.1.214", action:"PASS",  target:null, top:null, bot:null, mlScore:0.156, traffic:173},
+  {ip:"192.168.1.22",  action:"PASS",  target:null, top:null, bot:null, mlScore:0.111, traffic:1969},
+  {ip:"192.168.1.98",  action:"PASS",  target:null, top:null, bot:null, mlScore:0.121, traffic:1261},
+  {ip:"192.168.1.165", action:"PASS",  target:null, top:null, bot:null, mlScore:0.112, traffic:2170},
+  {ip:"192.168.1.199", action:"PASS",  target:null, top:null, bot:null, mlScore:0.097, traffic:2673},
+  {ip:"192.168.1.60",  action:"PASS",  target:null, top:null, bot:null, mlScore:0.104, traffic:2567},
+  {ip:"192.168.1.149", action:"PASS",  target:null, top:null, bot:null, mlScore:0.106, traffic:2576},
+  {ip:"192.168.1.141", action:"PASS",  target:null, top:null, bot:null, mlScore:0.108, traffic:2332},
+  {ip:"192.168.1.62",  action:"PASS",  target:null, top:null, bot:null, mlScore:0.096, traffic:2253},
+  {ip:"192.168.1.85",  action:"PASS",  target:null, top:null, bot:null, mlScore:0.123, traffic:1036},
+  {ip:"192.168.1.83",  action:"PASS",  target:null, top:null, bot:null, mlScore:0.121, traffic:1409},
+  {ip:"192.168.1.148", action:"PASS",  target:null, top:null, bot:null, mlScore:0.081, traffic:1535},
+  {ip:"192.168.1.211", action:"PASS",  target:null, top:null, bot:null, mlScore:0.118, traffic:1521},
+  {ip:"192.168.1.66",  action:"PASS",  target:null, top:null, bot:null, mlScore:0.131, traffic:729},
+  {ip:"192.168.1.197", action:"PASS",  target:null, top:null, bot:null, mlScore:0.131, traffic:755},
+  {ip:"192.168.1.155", action:"PASS",  target:null, top:null, bot:null, mlScore:0.122, traffic:700},
+  {ip:"192.168.1.76",  action:"PASS",  target:null, top:null, bot:null, mlScore:0.143, traffic:553},
+  {ip:"192.168.1.87",  action:"PASS",  target:null, top:null, bot:null, mlScore:0.140, traffic:708},
+  {ip:"192.168.1.219", action:"PASS",  target:null, top:null, bot:null, mlScore:0.123, traffic:798},
+  {ip:"192.168.1.124", action:"PASS",  target:null, top:null, bot:null, mlScore:0.126, traffic:706},
+  {ip:"192.168.1.53",  action:"PASS",  target:null, top:null, bot:null, mlScore:0.126, traffic:844},
+  {ip:"192.168.1.20",  action:"PASS",  target:null, top:null, bot:null, mlScore:0.144, traffic:465},
+  {ip:"192.168.1.14",  action:"PASS",  target:null, top:null, bot:null, mlScore:0.092, traffic:2139},
+  {ip:"192.168.1.244", action:"PASS",  target:null, top:null, bot:null, mlScore:0.120, traffic:1309},
+  {ip:"192.168.1.71",  action:"PASS",  target:null, top:null, bot:null, mlScore:0.141, traffic:440},
+  {ip:"192.168.1.28",  action:"PASS",  target:null, top:null, bot:null, mlScore:0.153, traffic:249},
+  {ip:"192.168.1.160", action:"PASS",  target:null, top:null, bot:null, mlScore:0.080, traffic:2569},
+  {ip:"192.168.1.120", action:"PASS",  target:null, top:null, bot:null, mlScore:0.112, traffic:1079},
+  {ip:"192.168.1.130", action:"PASS",  target:null, top:null, bot:null, mlScore:0.138, traffic:247},
+  {ip:"192.168.1.54",  action:"PASS",  target:null, top:null, bot:null, mlScore:0.146, traffic:253},
+  {ip:"192.168.1.240", action:"PASS",  target:null, top:null, bot:null, mlScore:0.141, traffic:207},
+  {ip:"192.168.1.50",  action:"PASS",  target:null, top:null, bot:null, mlScore:0.094, traffic:246},
+  {ip:"192.168.1.31",  action:"PASS",  target:null, top:null, bot:null, mlScore:0.148, traffic:220},
+  {ip:"192.168.1.116", action:"PASS",  target:null, top:null, bot:null, mlScore:0.150, traffic:215},
+  {ip:"192.168.1.94",  action:"PASS",  target:null, top:null, bot:null, mlScore:0.151, traffic:258},
+  {ip:"192.168.1.169", action:"PASS",  target:null, top:null, bot:null, mlScore:0.141, traffic:248},
+  {ip:"192.168.1.26",  action:"PASS",  target:null, top:null, bot:null, mlScore:0.139, traffic:205},
+  {ip:"192.168.1.16",  action:"PASS",  target:null, top:null, bot:null, mlScore:0.155, traffic:200},
+];
+
+// ═══════════════════════════════════════════════════
+//  SIMULATION STATE
+// ═══════════════════════════════════════════════════
+let simRunning = false;
+let simInterval = null;
+let pktIdx = 0;
+
+const state = {
+  total: 0, pass: 0, block: 0,
+  vebCount: 0,
+  vebClusters: {}, // top → [bot, ...]
+  vebMin: -1, vebMax: -1,
+  bitVector: new Array(128).fill(0), // 128 bits representing prefix groups
+  queueHead: 0, queueTail: 0, queueOccupied: 0,
+  queueSlots: new Array(64).fill(false),
+  heapItems: [],   // [{ip, priority}]
+  splayNodes: [],  // [{ip, depth, lastSeen}]
+  throughputHistory: [],
+  mlHistory: [],
+  pipelinePhase: null, // null | 'arrive'|'bv'|'veb'|'ml'|'queue'|'heap'|'splay'|'pass'|'block'
+  currentPacket: null,
+  logEvents: 0,
+};
+
+// ═══════════════════════════════════════════════════
+//  CANVAS SETUP
+// ═══════════════════════════════════════════════════
+function resizeCanvas(id) {
+  const c = document.getElementById(id);
+  const r = c.parentElement.getBoundingClientRect();
+  c.width = Math.floor(r.width);
+  c.height = Math.floor(r.height);
+  return c;
+}
+
+// ═══════════════════════════════════════════════════
+//  PIPELINE CANVAS
+// ═══════════════════════════════════════════════════
+function drawPipeline() {
+  const c = resizeCanvas('pipeline-canvas');
+  const ctx = c.getContext('2d');
+  const W = c.width, H = c.height;
+  ctx.clearRect(0, 0, W, H);
+
+  const stages = [
+    { id:'arrive', label:'PACKET\nARRIVAL',   sub:'192.168.x.x',    color:'#00d4ff' },
+    { id:'bv',     label:'BITVECTOR\nLAYER 1', sub:'O(1) prefix',    color:'#6644ff' },
+    { id:'veb',    label:'vEB TREE\nLAYER 2',  sub:'O(1) exact',     color:'#aa44ff' },
+    { id:'ml',     label:'ML SCORE\nANALYSIS', sub:'<0.2 = clean',   color:'#ff9900' },
+    { id:'queue',  label:'LOCK-FREE\nQUEUE',   sub:'SPSC circular',  color:'#00d4ff' },
+    { id:'heap',   label:'MAX-HEAP\nSCHEDULER',sub:'priority order', color:'#00ff9d' },
+    { id:'splay',  label:'SPLAY TREE\nSESSION', sub:'self-balance',  color:'#00ff9d' },
+    { id:'pass',   label:'✓ PASS\nFORWARD',    sub:'clean traffic',  color:'#00ff9d' },
+  ];
+
+  const blockStage = { id:'block', label:'✗ BLOCK\nDROP',  sub:'malicious', color:'#ff1f4b' };
+  const stageW = 82, stageH = 72, gap = (W - stages.length * stageW) / (stages.length + 1);
+  const sy = (H - stageH) / 2;
+
+  // Draw arrows
+  for (let i = 0; i < stages.length - 1; i++) {
+    const x1 = gap + i * (stageW + gap) + stageW;
+    const x2 = gap + (i+1) * (stageW + gap);
+    const cy = sy + stageH / 2;
+    ctx.strokeStyle = '#1a3050';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x1+2, cy); ctx.lineTo(x2-2, cy); ctx.stroke();
+    ctx.fillStyle = '#1a3050';
+    ctx.beginPath(); ctx.moveTo(x2-2, cy); ctx.lineTo(x2-8, cy-4); ctx.lineTo(x2-8, cy+4); ctx.fill();
+  }
+
+  // "BLOCK" path drop from vEB
+  const vebIdx = 2;
+  const vx = gap + vebIdx * (stageW + gap) + stageW/2;
+  const bx = vx + 10;
+  const by = sy + stageH + 12;
+  ctx.strokeStyle = '#ff1f4b44';
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([4,3]);
+  ctx.beginPath(); ctx.moveTo(vx, sy+stageH); ctx.lineTo(bx, by+10); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Draw stages
+  stages.forEach((s, i) => {
+    const sx2 = gap + i * (stageW + gap);
+    const isActive = state.pipelinePhase === s.id;
+    const alpha = isActive ? 1 : 0.45;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    // Box
+    ctx.fillStyle = isActive ? s.color+'22' : '#0b1220';
+    ctx.strokeStyle = isActive ? s.color : '#1a2a40';
+    ctx.lineWidth = isActive ? 2 : 1;
+    roundRect(ctx, sx2, sy, stageW, stageH, 6);
+    ctx.fill(); ctx.stroke();
+
+    if (isActive) {
+      ctx.shadowBlur = 14; ctx.shadowColor = s.color;
+      roundRect(ctx, sx2, sy, stageW, stageH, 6); ctx.stroke();
+      ctx.shadowBlur = 0;
+    }
+
+    // Label
+    const lines = s.label.split('\n');
+    ctx.fillStyle = isActive ? s.color : '#4a6080';
+    ctx.font = `bold 10px 'Orbitron', monospace`;
+    ctx.textAlign = 'center';
+    ctx.fillText(lines[0], sx2 + stageW/2, sy + 22);
+    ctx.fillStyle = isActive ? s.color+'bb' : '#2a4060';
+    ctx.font = `bold 9px 'Orbitron', monospace`;
+    ctx.fillText(lines[1] || '', sx2 + stageW/2, sy + 34);
+
+    ctx.fillStyle = isActive ? '#ffffff99' : '#2a3a50';
+    ctx.font = `9px 'Share Tech Mono', monospace`;
+    ctx.fillText(s.sub, sx2 + stageW/2, sy + 52);
+
+    ctx.restore();
+
+    // Moving packet dot
+    if (isActive && state.currentPacket) {
+      ctx.save();
+      ctx.fillStyle = s.color;
+      ctx.shadowBlur = 12; ctx.shadowColor = s.color;
+      ctx.beginPath(); ctx.arc(sx2 + stageW/2, sy - 12, 6, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.font = `7px 'Share Tech Mono'`; ctx.textAlign = 'center';
+      ctx.fillText('PKT', sx2 + stageW/2, sy - 9);
+      ctx.shadowBlur = 0; ctx.restore();
+    }
+  });
+
+  // Draw BLOCK mini box
+  ctx.save();
+  ctx.globalAlpha = state.pipelinePhase === 'block' ? 1 : 0.35;
+  ctx.fillStyle = state.pipelinePhase === 'block' ? '#ff1f4b22' : '#0b1220';
+  ctx.strokeStyle = state.pipelinePhase === 'block' ? '#ff1f4b' : '#2a1a20';
+  ctx.lineWidth = 1.5;
+  roundRect(ctx, bx - 6, by, 70, 32, 5); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = state.pipelinePhase === 'block' ? '#ff1f4b' : '#402030';
+  ctx.font = `bold 9px 'Orbitron'`; ctx.textAlign = 'center';
+  ctx.fillText('BLOCKED', bx + 29, by + 14);
+  ctx.fillStyle = '#80404060'; ctx.font = `8px 'Share Tech Mono'`;
+  ctx.fillText('vEB match', bx + 29, by + 25);
+  ctx.restore();
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x+r, y); ctx.lineTo(x+w-r, y);
+  ctx.quadraticCurveTo(x+w, y, x+w, y+r);
+  ctx.lineTo(x+w, y+h-r); ctx.quadraticCurveTo(x+w, y+h, x+w-r, y+h);
+  ctx.lineTo(x+r, y+h); ctx.quadraticCurveTo(x, y+h, x, y+h-r);
+  ctx.lineTo(x, y+r); ctx.quadraticCurveTo(x, y, x+r, y);
+  ctx.closePath();
+}
+
+// ═══════════════════════════════════════════════════
+//  BITVECTOR CANVAS
+// ═══════════════════════════════════════════════════
+function drawBitVector() {
+  const c = resizeCanvas('bv-canvas');
+  const ctx = c.getContext('2d');
+  const W = c.width, H = c.height;
+  ctx.clearRect(0, 0, W, H);
+
+  const BITS = 128; const cols = 16, rows = 8;
+  const bw = (W - 12) / cols, bh = (H - 28) / rows;
+
+  ctx.fillStyle = '#3a5070';
+  ctx.font = '9px Share Tech Mono';
+  ctx.fillText('BitVector: 8 KB  |  2^16 prefix entries  |  O(1) lookup', 4, 10);
+
+  for (let i = 0; i < BITS; i++) {
+    const col = i % cols, row = Math.floor(i / cols);
+    const x = 4 + col * bw, y = 16 + row * bh;
+    const isSet = state.bitVector[i] > 0;
+    const isRecent = state.bitVector[i] === 2;
+    ctx.fillStyle = isRecent ? '#ff1f4b' : isSet ? '#ff1f4b66' : '#0d1828';
+    ctx.strokeStyle = isRecent ? '#ff1f4b' : isSet ? '#6b1020' : '#1a2a40';
+    ctx.lineWidth = 1;
+    ctx.fillRect(x+1, y+1, bw-3, bh-3);
+    ctx.strokeRect(x+1, y+1, bw-3, bh-3);
+    if (isRecent) {
+      ctx.shadowBlur = 8; ctx.shadowColor = '#ff1f4b';
+      ctx.strokeRect(x+1, y+1, bw-3, bh-3);
+      ctx.shadowBlur = 0;
+    }
+  }
+
+  const setBits = state.bitVector.filter(v => v > 0).length;
+  document.getElementById('bv-badge').textContent = `${setBits} bits set`;
+}
+
+// ═══════════════════════════════════════════════════
+//  VEB TREE CANVAS (cluster grid)
+// ═══════════════════════════════════════════════════
+function drawVebTree() {
+  const c = resizeCanvas('veb-canvas');
+  const ctx = c.getContext('2d');
+  const W = c.width, H = c.height;
+  ctx.clearRect(0, 0, W, H);
+
+  const clusterKeys = Object.keys(state.vebClusters);
+  const numClusters = clusterKeys.length;
+
+  // Title
+  ctx.fillStyle = '#3a5070';
+  ctx.font = '9px Share Tech Mono';
+  ctx.fillText(`Clusters: ${numClusters}  |  min:${state.vebMin === -1 ? '-' : state.vebMin}  max:${state.vebMax === -1 ? '-' : state.vebMax}`, 4, 12);
+
+  if (numClusters === 0) {
+    ctx.fillStyle = '#2a3a50';
+    ctx.font = '12px Share Tech Mono';
+    ctx.textAlign = 'center';
+    ctx.fillText('No banned IPs yet', W/2, H/2);
+    ctx.textAlign = 'left';
+    return;
+  }
+
+  // Draw each cluster as a mini heatmap block
+  const maxPerRow = Math.max(1, Math.min(numClusters, Math.floor((W-8) / 42)));
+  const rows = Math.ceil(numClusters / maxPerRow);
+  const bw = Math.floor((W-8) / maxPerRow) - 4;
+  const bh = Math.min(60, Math.floor((H-24) / rows) - 4);
+
+  clusterKeys.forEach((top, idx) => {
+    const col = idx % maxPerRow, row = Math.floor(idx / maxPerRow);
+    const x = 4 + col * (bw+4), y = 18 + row * (bh+4);
+    const bits = state.vebClusters[top];
+    const isLatest = idx === numClusters - 1;
+
+    ctx.fillStyle = isLatest ? '#aa44ff22' : '#0f1f30';
+    ctx.strokeStyle = isLatest ? '#aa44ff' : '#2a4060';
+    ctx.lineWidth = 1;
+    roundRect(ctx, x, y, bw, bh, 4);
+    ctx.fill(); ctx.stroke();
+
+    if (isLatest) {
+      ctx.shadowBlur = 8; ctx.shadowColor = '#aa44ff';
+      roundRect(ctx, x, y, bw, bh, 4); ctx.stroke();
+      ctx.shadowBlur = 0;
+    }
+
+    // Cluster label
+    ctx.fillStyle = isLatest ? '#cc88ff' : '#5070a0';
+    ctx.font = 'bold 8px Share Tech Mono';
+    ctx.textAlign = 'center';
+    ctx.fillText(`0x${Number(top).toString(16).toUpperCase().padStart(4,'0')}`, x+bw/2, y+11);
+
+    // Mini bit dots for each entry in cluster
+    bits.forEach((bot, bi) => {
+      const dotx = x + 4 + (bi % 8) * 7;
+      const doty = y + 16 + Math.floor(bi/8) * 7;
+      const isNew = bi === bits.length-1;
+      ctx.fillStyle = isNew ? '#ff1f4b' : '#aa44ff99';
+      ctx.beginPath(); ctx.arc(dotx, doty, 2.5, 0, Math.PI*2); ctx.fill();
+    });
+
+    ctx.textAlign = 'left';
+  });
+
+  document.getElementById('veb-badge').textContent = `${numClusters} clusters`;
+}
+
+// ═══════════════════════════════════════════════════
+//  SPLAY TREE CANVAS
+// ═══════════════════════════════════════════════════
+function drawSplayTree() {
+  const c = resizeCanvas('splay-canvas');
+  const ctx = c.getContext('2d');
+  const W = c.width, H = c.height;
+  ctx.clearRect(0, 0, W, H);
+
+  const nodes = state.splayNodes;
+  if (nodes.length === 0) {
+    ctx.fillStyle = '#2a3a50';
+    ctx.font = '12px Share Tech Mono';
+    ctx.textAlign = 'center';
+    ctx.fillText('No active sessions', W/2, H/2);
+    ctx.textAlign = 'left';
+    return;
+  }
+
+  // Build simple visual tree layout
+  const maxShow = Math.min(nodes.length, 15);
+  const visNodes = nodes.slice(0, maxShow);
+
+  // Compute levels: depth 0=root, then splay recent to top
+  // Simple BFS-like layout
+  const levels = [];
+  let levelSize = 1;
+  let idx = 0;
+  while (idx < visNodes.length) {
+    const rowNodes = visNodes.slice(idx, idx + levelSize);
+    levels.push(rowNodes);
+    idx += levelSize;
+    levelSize *= 2;
+  }
+
+  const levelH = Math.min(52, (H-10) / levels.length);
+  const nodeR = 18;
+
+  levels.forEach((rowNodes, li) => {
+    const y = 18 + li * levelH;
+    rowNodes.forEach((node, ni) => {
+      const slots = Math.pow(2, li);
+      const x = W * (ni + 0.5) / slots;
+      const isRoot = li === 0 && ni === 0;
+      const isNew = node.isNew;
+
+      // Edge to parent
+      if (li > 0) {
+        const parentRow = levels[li-1];
+        const pi = Math.floor(ni / 2);
+        const parentSlots = Math.pow(2, li-1);
+        const px = W * (pi + 0.5) / parentSlots;
+        const py = 18 + (li-1) * levelH;
+        ctx.strokeStyle = '#1a3050';
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(px, py+nodeR); ctx.lineTo(x, y-nodeR); ctx.stroke();
+      }
+
+      // Node circle
+      ctx.save();
+      ctx.fillStyle = isNew ? '#00ff9d33' : isRoot ? '#00d4ff22' : '#0f1f30';
+      ctx.strokeStyle = isNew ? '#00ff9d' : isRoot ? '#00d4ff' : '#2a4060';
+      ctx.lineWidth = isRoot || isNew ? 2 : 1;
+      ctx.beginPath(); ctx.arc(x, y, nodeR, 0, Math.PI*2); ctx.fill();
+      if (isNew || isRoot) { ctx.shadowBlur = 8; ctx.shadowColor = isNew ? '#00ff9d' : '#00d4ff'; }
+      ctx.stroke(); ctx.shadowBlur = 0;
+
+      ctx.fillStyle = isNew ? '#00ff9d' : isRoot ? '#00d4ff' : '#5070a0';
+      ctx.font = 'bold 7px Share Tech Mono';
+      ctx.textAlign = 'center';
+      const label = node.ip.split('.').pop();
+      ctx.fillText('.' + label, x, y + 3);
+      ctx.restore();
+    });
+  });
+
+  ctx.textAlign = 'left';
+  document.getElementById('splay-badge').textContent = `${nodes.length} nodes`;
+}
+
+// ═══════════════════════════════════════════════════
+//  MAX HEAP CANVAS
+// ═══════════════════════════════════════════════════
+function drawHeap() {
+  const c = resizeCanvas('heap-canvas');
+  const ctx = c.getContext('2d');
+  const W = c.width, H = c.height;
+  ctx.clearRect(0, 0, W, H);
+
+  const items = state.heapItems;
+  if (items.length === 0) {
+    ctx.fillStyle = '#2a3a50';
+    ctx.font = '12px Share Tech Mono';
+    ctx.textAlign = 'center';
+    ctx.fillText('Heap empty', W/2, H/2);
+    ctx.textAlign = 'left';
+    return;
+  }
+
+  // Show up to 15 heap nodes
+  const maxShow = Math.min(items.length, 15);
+  const levels = [];
+  let levelSize = 1, idx = 0;
+  while (idx < maxShow) {
+    levels.push(items.slice(idx, idx+levelSize));
+    idx += levelSize; levelSize *= 2;
+  }
+
+  const levelH = Math.min(48, (H-10) / levels.length);
+  const nodeR = 16;
+
+  const priorityColor = (p) => {
+    if (p >= 9) return '#ff1f4b';
+    if (p >= 8) return '#ff9900';
+    return '#00d4ff';
+  };
+
+  levels.forEach((rowItems, li) => {
+    const y = 16 + li * levelH;
+    rowItems.forEach((item, ni) => {
+      const slots = Math.pow(2, li);
+      const x = W * (ni + 0.5) / slots;
+
+      if (li > 0) {
+        const pi = Math.floor(ni/2);
+        const parentSlots = Math.pow(2, li-1);
+        const px = W * (pi+0.5) / parentSlots;
+        const py = 16 + (li-1) * levelH;
+        ctx.strokeStyle = '#1a3050';
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(px, py+nodeR); ctx.lineTo(x, y-nodeR); ctx.stroke();
+      }
+
+      const col = priorityColor(item.priority);
+      ctx.save();
+      ctx.fillStyle = col+'22'; ctx.strokeStyle = col; ctx.lineWidth = 1.5;
+      if (li === 0) { ctx.shadowBlur = 10; ctx.shadowColor = col; }
+      ctx.beginPath(); ctx.arc(x, y, nodeR, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      ctx.fillStyle = col; ctx.font = 'bold 8px Share Tech Mono'; ctx.textAlign = 'center';
+      ctx.fillText('P' + item.priority, x, y + 3);
+      ctx.restore();
+    });
+  });
+
+  // Legend
+  ctx.font = '8px Share Tech Mono'; ctx.textAlign = 'left';
+  [[9,'#ff1f4b','DNS'],[8,'#ff9900','HTTP'],[5,'#00d4ff','Other']].forEach(([p,col,lbl], i) => {
+    ctx.fillStyle = col;
+    ctx.fillRect(4, H-22+i*0, 8, 6);
+    ctx.fillStyle = '#4a6080';
+    ctx.fillText(`P${p}=${lbl}`, 16, H-17+i*0);
+  });
+
+  document.getElementById('heap-badge').textContent = `${items.length} items`;
+}
+
+// ═══════════════════════════════════════════════════
+//  CONCURRENT QUEUE VISUALIZATION
+// ═══════════════════════════════════════════════════
+function drawQueue() {
+  const container = document.getElementById('queue-slots');
+  container.innerHTML = '';
+  const SLOTS = 64;
+  for (let i = 0; i < SLOTS; i++) {
+    const div = document.createElement('div');
+    div.className = 'q-slot';
+    const isOcc = state.queueSlots[i];
+    const isHead = i === state.queueHead % SLOTS;
+    const isTail = i === (state.queueTail-1+SLOTS) % SLOTS && state.queueOccupied > 0;
+    if (isTail && isOcc) div.classList.add('tail');
+    else if (isHead && isOcc) div.classList.add('head');
+    else if (isOcc) div.classList.add('occupied');
+    container.appendChild(div);
+  }
+  document.getElementById('queue-badge').textContent = `${state.queueOccupied}/1024`;
+}
+
+// ═══════════════════════════════════════════════════
+//  THROUGHPUT CHART
+// ═══════════════════════════════════════════════════
+function drawThroughput() {
+  const c = resizeCanvas('throughput-canvas');
+  const ctx = c.getContext('2d');
+  const W = c.width, H = c.height;
+  ctx.clearRect(0, 0, W, H);
+
+  const hist = state.throughputHistory.slice(-40);
+  const mlHist = state.mlHistory.slice(-40);
+
+  if (hist.length < 2) {
+    ctx.fillStyle = '#2a3a50';
+    ctx.font = '11px Share Tech Mono';
+    ctx.textAlign = 'center';
+    ctx.fillText('Waiting for data...', W/2, H/2);
+    ctx.textAlign = 'left';
+    return;
+  }
+
+  const maxT = Math.max(...hist, 1);
+  const pad = { t:16, r:8, b:20, l:38 };
+  const cW = W - pad.l - pad.r, cH = H - pad.t - pad.b;
+
+  // Grid
+  ctx.strokeStyle = '#1a2a3a'; ctx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = pad.t + cH * i/4;
+    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(pad.l+cW, y); ctx.stroke();
+    ctx.fillStyle = '#3a5070'; ctx.font = '8px Share Tech Mono'; ctx.textAlign = 'right';
+    ctx.fillText(Math.round(maxT * (1 - i/4)), pad.l-3, y+3);
+  }
+
+  // Throughput line
+  ctx.strokeStyle = '#00d4ff';
+  ctx.lineWidth = 1.5;
+  ctx.shadowBlur = 6; ctx.shadowColor = '#00d4ff';
+  ctx.beginPath();
+  hist.forEach((v, i) => {
+    const x = pad.l + cW * i / (hist.length-1);
+    const y = pad.t + cH * (1 - v/maxT);
+    i === 0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+  });
+  ctx.stroke(); ctx.shadowBlur = 0;
+
+  // Fill under throughput
+  ctx.globalAlpha = 0.12;
+  ctx.fillStyle = '#00d4ff';
+  ctx.beginPath();
+  hist.forEach((v, i) => {
+    const x = pad.l + cW * i / (hist.length-1);
+    const y = pad.t + cH * (1 - v/maxT);
+    i === 0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+  });
+  ctx.lineTo(pad.l+cW, pad.t+cH); ctx.lineTo(pad.l, pad.t+cH); ctx.closePath(); ctx.fill();
+  ctx.globalAlpha = 1;
+
+  // ML score line (normalized 0-0.2 range)
+  ctx.strokeStyle = '#00ff9d';
+  ctx.lineWidth = 1.5;
+  ctx.shadowBlur = 6; ctx.shadowColor = '#00ff9d';
+  ctx.beginPath();
+  mlHist.forEach((v, i) => {
+    const x = pad.l + cW * i / (Math.max(mlHist.length,1)-1);
+    const y = pad.t + cH * (1 - Math.max(0, v)/0.2);
+    i === 0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+  });
+  ctx.stroke(); ctx.shadowBlur = 0;
+
+  // Legend
+  ctx.font = '8px Share Tech Mono'; ctx.textAlign = 'left';
+  ctx.fillStyle = '#00d4ff'; ctx.fillRect(pad.l, 4, 16, 3); ctx.fillText('Throughput (pkt/s)', pad.l+20, 10);
+  ctx.fillStyle = '#00ff9d'; ctx.fillRect(W/2+10, 4, 16, 3); ctx.fillText('ML Score ×5', W/2+30, 10);
+
+  // Average
+  const avg = Math.round(hist.reduce((a,b)=>a+b,0)/hist.length);
+  document.getElementById('tput-badge').textContent = `${avg} pkt/s avg`;
+}
+
+// ═══════════════════════════════════════════════════
+//  LOG
+// ═══════════════════════════════════════════════════
+function addLog(type, msg) {
+  const list = document.getElementById('log-list');
+  const li = document.createElement('li');
+  li.className = 'log-item ' + type;
+  li.innerHTML = msg;
+  list.prepend(li);
+  while (list.children.length > 60) list.removeChild(list.lastChild);
+  state.logEvents++;
+  document.getElementById('log-badge').textContent = `${state.logEvents} events`;
+}
+
+// ═══════════════════════════════════════════════════
+//  PACKET PROCESSING
+// ═══════════════════════════════════════════════════
+function ipToInt(ip) {
+  return ip.split('.').reduce((a,b) => (a << 8) | parseInt(b), 0) >>> 0;
+}
+
+function getPriority(ip) {
+  const last = parseInt(ip.split('.').pop());
+  if (last % 53 === 0) return 9;  // simulate DNS
+  if (last % 7 === 0)  return 8;  // simulate HTTP
+  return 5;
+}
+
+async function processPacket(pkt) {
+  state.currentPacket = pkt;
+  document.getElementById('current-ip').textContent = pkt.ip;
+
+  const phases = pkt.action === 'BLOCK'
+    ? ['arrive','bv','veb','block']
+    : ['arrive','bv','veb','ml','queue','heap','splay','pass'];
+
+  for (let p of phases) {
+    state.pipelinePhase = p;
+    drawPipeline();
+    await sleep(80);
+  }
+
+  // Update state based on action
+  state.total++;
+  if (pkt.action === 'BLOCK') {
+    state.block++;
+    // Update vEB tree
+    if (pkt.top !== null) {
+      if (!state.vebClusters[pkt.top]) state.vebClusters[pkt.top] = [];
+      state.vebClusters[pkt.top].push(pkt.bot);
+      state.vebMin = state.vebMin === -1 ? pkt.bot : Math.min(state.vebMin, pkt.bot);
+      state.vebMax = Math.max(state.vebMax, pkt.bot);
+      state.vebCount++;
+    }
+    // BitVector prefix
+    const bvIdx = Math.floor((pkt.top || 0) % 128);
+    state.bitVector[bvIdx] = 2; // mark "recent"
+    setTimeout(() => { if (state.bitVector[bvIdx] === 2) state.bitVector[bvIdx] = 1; }, 600);
+
+    addLog('block', `<span class="log-ip">${pkt.ip}</span> → <b>BLOCKED</b> ${pkt.target} <span class="log-meta">top=0x${(pkt.top||0).toString(16).toUpperCase()} bot=${pkt.bot}</span>`);
+  } else {
+    state.pass++;
+    if (pkt.traffic) state.throughputHistory.push(pkt.traffic);
+    if (pkt.mlScore !== null) state.mlHistory.push(pkt.mlScore);
+
+    // Queue
+    if (state.queueOccupied < 64) {
+      state.queueSlots[state.queueTail % 64] = true;
+      state.queueTail++;
+      state.queueOccupied++;
+    }
+    if (state.queueOccupied > 12) {
+      state.queueSlots[state.queueHead % 64] = false;
+      state.queueHead++;
+      state.queueOccupied--;
+    }
+
+    // Heap
+    const priority = getPriority(pkt.ip);
+    state.heapItems.push({ip: pkt.ip, priority});
+    state.heapItems.sort((a,b) => b.priority - a.priority);
+    if (state.heapItems.length > 15) state.heapItems.pop();
+
+    // Splay - add to front (splay to root)
+    state.splayNodes.unshift({ip: pkt.ip, isNew: true});
+    setTimeout(() => { if (state.splayNodes[0]) state.splayNodes[0].isNew = false; }, 500);
+    if (state.splayNodes.length > 15) state.splayNodes.pop();
+
+    const mlStr = pkt.mlScore !== null ? ` ML:${pkt.mlScore.toFixed(3)}` : '';
+    const tStr  = pkt.traffic ? ` ${pkt.traffic}pkt/s` : '';
+    addLog('pass', `<span class="log-ip">${pkt.ip}</span> → <b>PASS</b><span class="log-meta">${mlStr}${tStr}</span>`);
+  }
+
+  // Update all visualizations
+  updateStats();
+  drawBitVector();
+  drawVebTree();
+  drawSplayTree();
+  drawHeap();
+  drawQueue();
+  drawThroughput();
+
+  state.pipelinePhase = null;
+  state.currentPacket = null;
+  drawPipeline();
+}
+
+function updateStats() {
+  document.getElementById('s-total').textContent = state.total;
+  document.getElementById('s-pass').textContent = state.pass;
+  document.getElementById('s-block').textContent = state.block;
+  document.getElementById('s-veb').textContent = state.vebCount;
+  document.getElementById('s-sess').textContent = state.splayNodes.length;
+  document.getElementById('s-heap').textContent = state.heapItems.length;
+  const t = state.total || 1;
+  document.getElementById('s-pass-pct').textContent = `${((state.pass/t)*100).toFixed(1)}%`;
+  document.getElementById('s-block-pct').textContent = `${((state.block/t)*100).toFixed(1)}%`;
+}
+
+function sleep(ms) {
+  return new Promise(r => setTimeout(r, ms));
+}
+
+// ═══════════════════════════════════════════════════
+//  SIM CONTROL
+// ═══════════════════════════════════════════════════
+let processing = false;
+
+function toggleSim() {
+  simRunning = !simRunning;
+  const btn = document.getElementById('play-btn');
+  const dot = document.getElementById('status-dot');
+  const lbl = document.getElementById('status-label');
+
+  if (simRunning) {
+    btn.textContent = '⏸ PAUSE';
+    dot.style.background = 'var(--pass)';
+    dot.style.animation = 'pulse-green 0.8s infinite';
+    lbl.textContent = 'RUNNING';
+    if (!processing) runLoop();
+  } else {
+    btn.textContent = '▶ RUN';
+    dot.style.animation = 'pulse-green 2s infinite';
+    lbl.textContent = 'PAUSED';
+  }
+}
+
+async function runLoop() {
+  processing = true;
+  while (simRunning) {
+    const delay = parseInt(document.getElementById('speed-select').value);
+    if (pktIdx >= LOG_DATA.length) {
+      // Loop back
+      pktIdx = 0;
+      addLog('info', '<b>— Loop restart —</b>');
+    }
+    await processPacket(LOG_DATA[pktIdx++]);
+    await sleep(delay);
+  }
+  processing = false;
+}
+
+function resetSim() {
+  simRunning = false;
+  processing = false;
+  pktIdx = 0;
+  Object.assign(state, {
+    total:0, pass:0, block:0, vebCount:0, vebClusters:{}, vebMin:-1, vebMax:-1,
+    bitVector: new Array(128).fill(0),
+    queueHead:0, queueTail:0, queueOccupied:0, queueSlots: new Array(64).fill(false),
+    heapItems:[], splayNodes:[], throughputHistory:[], mlHistory:[],
+    pipelinePhase:null, currentPacket:null, logEvents:0
+  });
+  document.getElementById('play-btn').textContent = '▶ RUN';
+  document.getElementById('status-label').textContent = 'IDLE';
+  document.getElementById('log-list').innerHTML = '';
+  document.getElementById('current-ip').textContent = 'Waiting...';
+  updateStats();
+  drawPipeline(); drawBitVector(); drawVebTree();
+  drawSplayTree(); drawHeap(); drawQueue(); drawThroughput();
+  addLog('info', 'System reset. Press <b>RUN</b> to start simulation.');
+}
+
+// ═══════════════════════════════════════════════════
+//  INIT & RESIZE
+// ═══════════════════════════════════════════════════
+function initAll() {
+  drawPipeline(); drawBitVector(); drawVebTree();
+  drawSplayTree(); drawHeap(); drawQueue(); drawThroughput();
+  addLog('info', 'ArborFlow dashboard ready. Press <b>RUN</b> to begin.');
+  addLog('info', `Loaded ${LOG_DATA.length} packets from log. Speed adjustable above.`);
+}
+
+window.addEventListener('resize', () => {
+  drawPipeline(); drawBitVector(); drawVebTree();
+  drawSplayTree(); drawHeap(); drawQueue(); drawThroughput();
+});
+
+window.addEventListener('load', initAll);
+</script>
+</body>
+</html>
