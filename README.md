@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/readme-banner.svg" alt="Arborflow" width="100%"/>
+</p>
+
 # Arborflow
 
 High-Performance Network Processing Engine & Firewall built with Advanced Data Structures.
